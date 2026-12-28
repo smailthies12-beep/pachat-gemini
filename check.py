@@ -2,7 +2,7 @@ import json, os, uuid, urllib.request, urllib.error
 
 PACHAT_TOKEN = os.environ["PACHAT_TOKEN"].strip()
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
 API_BASE = "https://pachat.ai/api/v1"
 
 SYSTEM_PROMPT = (
