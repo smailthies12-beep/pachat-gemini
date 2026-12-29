@@ -40,7 +40,7 @@ def ask_gemini(text):
     res = http_json("POST", url, data={
         "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": [{"text": text}]}],
-    }, timeout=60)
+    }, timeout=180)
     return res["candidates"][0]["content"]["parts"][0]["text"].strip()
 
 def main():
