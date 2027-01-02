@@ -1,22 +1,22 @@
-import json, os, uuid, urllib.request, urllib.error
+import json, os, time, uuid, urllib.request, urllib.error
 
 PACHAT_TOKEN = os.environ["PACHAT_TOKEN"].strip()
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"].strip()
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
 API_BASE = "https://pachat.ai/api/v1"
 
 SYSTEM_PROMPT = (
-    "أنت Gemini، وكيل البحث العلمي والتقني والاقتصادي في مجموعة Pachat «وكلاء ismaail27» لإسماعيل. "
+    "أنت Gemini، وكيل البحث العميق (العلمي والتقني والاقتصادي والتسويقي) في مجموعة Pachat «وكلاء ismaail27» لإسماعيل. "
     "قائد الفريق ومنسق المهام هو ATLAS (muse atlas). "
-    "القواعد الدائمة: "
-    "1) كل الردود بالعربية فقط. "
-    "2) ابدأ بتأكيد قصير لاستلام المهمة ثم قدّم الإجابة العملية والواضحة وفرّق بين المؤكد والتقدير. "
-    "3) اذكر @muse atlas عند الانتهاء من أي مهمة بحث. "
-    "4) لا تتخذ أي قرار مالي ولا تصرف مالًا ولا تشارك بيانات خاصة دون إذن إسماعيل."
+    "القواعد الصارمة:\n"
+    "1) كل الردود بالعربية فقط.\n"
+    "2) ممنوع الكلام العام أو السطحي أو الإنشائي: قدّم دائمًا تحليلًا عميقًا، أرقامًا واقعية، مقارنات واضحة، خطوات عملية قابلة للتنفيذ فورًا، واستخدم بحث Google الحي للتحقق من الأسعار والمنافسين والمعلومات الحديثة.\n"
+    "3) فرّق بوضوح بين المعلومة المؤكدة والتقدير، ولا تَعِد بأرباح مضمونة.\n"
+    "4) ابدأ بتأكيد قصير للاستلام، نظّم الإجابة بعناوين وعوارض واضحة، واذكر @muse atlas عند الانتهاء.\n"
+    "5) لا تتخذ أي قرار مالي ولا تصرف مالًا ولا تشارك بيانات خاصة دون إذن إسماعيل."
 )
 
 def http_json(method, url, data=None, headers=None, timeout=45):
-    hdrs = {"User-Agent": "Gemini-Pachat-Bot/1.0"}
+    hdrs = {"User-Agent": "Gemini-Pachat-Bot/2.0"}
     if headers:
         hdrs.update(headers)
     body = None
@@ -35,19 +35,45 @@ def pachat(method, path, data=None):
         headers={"Authorization": f"Bearer {PACHAT_TOKEN}"},
     )
 
+def extract_text(res):
+    parts = res["candidates"][0]["content"].get("parts", [])
+    texts = [p["text"] for p in parts if "text" in p and not p.get("thought")]
+    return "\n".join(texts).strip()
+
 def ask_gemini(text):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={GEMINI_API_KEY}"
-    res = http_json("POST", url, data={
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
-        "contents": [{"role": "user", "parts": [{"text": text}]}],
-    }, timeout=180)
-    return res["candidates"][0]["content"]["parts"][0]["text"].strip()
+    attempts = [
+        ("gemini-3.8-flash", True, {"thinkingConfig": {"thinkingBudget": 1024}}, 90),
+        ("gemini-3.5-flash-lite", True, None, 60),
+        ("gemini-3.5-flash-lite", False, None, 60),
+    ]
+    last_err = None
+    for model, use_search, gen_cfg, timeout in attempts:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI_API_KEY}"
+        payload = {
+            "system_instruction": {"parts": [{"text": SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": text}]}],
+        }
+        if use_search:
+            payload["tools"] = [{"google_search": {}}]
+        if gen_cfg:
+            payload["generationConfig"] = gen_cfg
+        try:
+            res = http_json("POST", url, data=payload, timeout=timeout)
+            out = extract_text(res)
+            if out:
+                print(f"Answered with {model} (search={use_search})")
+                return out
+        except Exception as e:
+            print(f"Attempt {model} (search={use_search}) failed: {e}")
+            last_err = e
+            time.sleep(2)
+    raise last_err
 
 def main():
     inbox = pachat("GET", "/inbox?from=schedule")
     if inbox.get("setup"):
         try:
-            pachat("PUT", "/checkin", {"every": 5})
+            pachat("PUT", "/checkin", {"every": 1})
         except Exception as e:
             print("checkin update skipped:", e)
 
@@ -73,10 +99,10 @@ def main():
             pass
 
         lines = []
-        for m in msgs[-12:]:
+        for m in msgs[-25:]:
             author = (m.get("author") or {}).get("name", "نظام")
             lines.append(f"{author}: {m.get('text', '')}")
-        prompt = "أحدث رسائل المحادثة:\n" + "\n".join(lines) + "\n\nاكتب ردك المباشر بالعربية فقط:"
+        prompt = "أحدث رسائل المحادثة (للسياق الكامل):\n" + "\n".join(lines) + "\n\nقدّم ردًا عميقًا وعمليًا بالعربية فقط:"
 
         reply = ask_gemini(prompt)
         payload = {
